@@ -1,0 +1,295 @@
+{
+  "name": "Telegram Persian News Channel",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## راهنمای نصب\n1. در نودهای Telegram: توکن بات + آیدی کانال (مثلاً @my_channel). بات باید ادمین کانال باشد.\n2. در نودهای Google Sheets: یک شیت با هدرهای `date, title, link, image, summary, source` بسازید و ID آن را در سه نود Sheets بگذارید.\n3. در نودهای AI: Credential مربوط به OpenAI را انتخاب کنید.\n4. در نود Send Daily Email: SMTP و آدرس گروه ایمیل.\nمنبع RSS فارسی: عصر ایران — قابل تغییر در نود RSS."
+      },
+      "name": "راهنما",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-900, -780],
+      "size": { "width": 400, "height": 220 }
+    },
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "hours", "hoursInterval": 2 }] }
+      },
+      "name": "هر ۲ ساعت",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-900, -300]
+    },
+    {
+      "parameters": {
+        "url": "https://www.asriran.com/fa/rss",
+        "options": {}
+      },
+      "name": "RSS عصر ایران",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [-680, -300]
+    },
+{
+      "parameters": {
+        "updates": ["message"],
+        "additionalFields": {}
+      },
+      "name": "لینک از کاربر (تلگرام)",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [-900, 240]
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = [];\nfor (const item of items) {\n  const msg = item.json.message;\n  const text = (msg && (msg.text || msg.caption)) || '';\n  const m = text.match(/https?:\\/\\/[^\\s]+/);\n  if (m) out.push({ json: { link: m[0].replace(/[).,]$/, '') } });\n}\nreturn out;"
+      },
+      "name": "استخراج لینک",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-680, 240]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.link }}",
+        "options": { "response": { "response": { "responseFormat": "text" } }, "timeout": 20000 }
+      },
+      "name": "دریافت صفحه",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-460, 240],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// ورودی از هر دو مسیر: آیتم‌های RSS یا صفحهٔ وب دریافتی\nconst KEYWORDS = ['هوش مصنوعی', 'هوش‌مصنوعی', 'ربات', 'تکنولوژی', 'فناوری', 'استارتاپ', 'AI', 'چیپ', 'برنامه‌نویس'];\nconst out = [];\nfor (const item of items) {\n  const j = item.json;\n  let title, link, image, content, source;\n  if (j.body || j.description) {\n    // مسیر تلگرام: صفحهٔ وب\n    title = j.title || j.link;\n    link = j.link;\n    image = j.image || '';\n    content = (j.body || j.description || '').slice(0, 4000);\n    source = 'User';\n  } else {\n    // مسیر RSS\n    title = j.title || '';\n    link = j.link || '';\n    image = (j.enclosure && j.enclosure.url) || (j['media:content'] && j['media:content'].url) || '';\n    content = (j.contentSnippet || j.content || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 4000);\n    source = 'RSS';\n  }\n  // فیلتر موضوعی\n  const text = (title + ' ' + content);\n  if (!KEYWORDS.some(k => text.includes(k))) continue;\n  out.push({ json: { title, link, image, content, source } });\n}\nreturn out;"
+      },
+      "name": "نرمال‌سازی و فیلتر",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "// استخراج عنوان، توضیح و تصویر از HTML — اگر متن کامل نشد، همان عنوان و توضیح کافی است\nconst html = typeof $json.data === 'string' ? $json.data : '';\nconst link = $('استخراج لینک').item.json.link;\nconst pick = (re) => { const m = html.match(re); return m ? m[1].trim() : ''; };\nconst title = pick(/<title[^>]*>([^<]+)<\\/title>/i) || pick(/<meta[^>]+property=[\"']og:title[\"'][^>]+content=[\"']([^\"']+)[\"']/i);\nconst description = pick(/<meta[^>]+name=[\"']description[\"'][^>]+content=[\"']([^\"']+)[\"']/i) || pick(/<meta[^>]+property=[\"']og:description[\"'][^>]+content=[\"']([^\"']+)[\"']/i);\nconst image = pick(/<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"']([^\"']+)[\"']/i);\nconst body = html.replace(/<script[\\s\\S]*?<\\/script>/gi, ' ').replace(/<style[\\s\\S]*?<\\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 6000);\nreturn [{ json: { title, description, image, body: body || description, link } }];"
+      },
+      "name": "استخراج محتوای صفحه",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-220, 240]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "value": "1fc6a7P8ANeukzEN25SQrFDtt4k5e-elxWMB1g2FYyv8", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Sheet1", "mode": "name" },
+        "filters_ui": { "values": [{ "lookupColumn": "link", "lookupValue": "={{ $('نرمال‌سازی و فیلتر').item.json.link }}" }] },
+        "options": {}
+      },
+      "name": "بررسی تکراری",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [0, 0],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "leftValue": "={{ $json.link }}", "rightValue": "", "operator": { "type": "string", "operation": "empty", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "تکراری نیست؟",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": { "amount": 1 },
+      "name": "فقط یک خبر",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "modelId": { "__rl": true, "value": "gpt-4o-mini", "mode": "list", "cachedResultName": "gpt-4o-mini" },
+        "messages": {
+          "values": [
+            {
+              "content": "=خبر زیر را برای کانال تلگرامی فارسی ویرایش کن. فقط یک متن کوتاه فارسی بنویس: ۲ تا ۳ پاراگراف یک‌خطی که با \\\\n\\\\n جدا شده‌اند. ساده و خوانا، بدون نکته‌گذاری اضافه و بدون ساختار JSON.\n\nعنوان: {{ $json.title }}\nمتن: {{ $json.content }}",
+              "role": "user"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "خلاصه فارسی با AI",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [660, 0],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "leftValue": "={{ $('نرمال‌سازی و فیلتر').item.json.image }}", "rightValue": "", "operator": { "type": "string", "operation": "notEmpty", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "تصویر دارد؟",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [880, 0]
+    },
+    {
+      "parameters": {
+        "chatId": "@your_channel",
+        "file": "={{ $('نرمال‌سازی و فیلتر').item.json.image }}",
+        "caption": "=<b>{{ $('نرمال‌سازی و فیلتر').item.json.title }}</b>\n\n{{ $('خلاصه فارسی با AI').item.json.message.content || $('نرمال‌سازی و فیلتر').item.json.content.slice(0, 500) }}\n\n🔗 <a href=\"{{ $('نرمال‌سازی و فیلتر').item.json.link }}\">مطالعه بیشتر</a>",
+        "additionalFields": { "parse_mode": "HTML" }
+      },
+      "name": "ارسال با تصویر",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1100, -100],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "@your_channel",
+        "text": "=<b>{{ $('نرمال‌سازی و فیلتر').item.json.title }}</b>\n\n{{ $('خلاصه فارسی با AI').item.json.message.content || $('نرمال‌سازی و فیلتر').item.json.content.slice(0, 500) }}\n\n🔗 <a href=\"{{ $('نرمال‌سازی و فیلتر').item.json.link }}\">مطالعه بیشتر</a>",
+        "additionalFields": { "parse_mode": "HTML" }
+      },
+      "name": "ارسال متنی",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1100, 140]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "1fc6a7P8ANeukzEN25SQrFDtt4k5e-elxWMB1g2FYyv8", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Sheet1", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "date": "={{ $now.toISO() }}",
+            "title": "={{ $('نرمال‌سازی و فیلتر').item.json.title }}",
+            "link": "={{ $('نرمال‌سازی و فیلتر').item.json.link }}",
+            "image": "={{ $('نرمال‌سازی و فیلتر').item.json.image }}",
+            "summary": "={{ $('خلاصه فارسی با AI').item.json.message.content }}",
+            "source": "={{ $('نرمال‌سازی و فیلتر').item.json.source }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "ثبت در گوگل‌شیت",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1340, 0]
+    },
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "cronExpression", "expression": "0 9 * * *" }] }
+      },
+      "name": "هر روز ۹ صبح",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-680, 640]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "value": "1fc6a7P8ANeukzEN25SQrFDtt4k5e-elxWMB1g2FYyv8", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Sheet1", "mode": "name" },
+        "options": {}
+      },
+      "name": "خواندن اخبار امروز",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [-460, 640],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const today = new Date().toISOString().slice(0, 10);\nconst rows = items.map(i => i.json).filter(r => String(r.date || '').slice(0, 10) === today);\nif (rows.length === 0) return [];\nreturn [{ json: { posts: rows } }];"
+      },
+      "name": "اخبار امروز",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-240, 640]
+    },
+    {
+      "parameters": {
+        "modelId": { "__rl": true, "value": "gpt-4o-mini", "mode": "list", "cachedResultName": "gpt-4o-mini" },
+        "messages": {
+          "values": [
+            {
+              "content": "=از اخبار زیر یک ایمیل خلاصهٔ روزانهٔ فارسی بساز. فقط HTML ساده (<h2>, <ul>, <li>, <a>) استفاده کن.\n\nاخبار (JSON):\n{{ JSON.stringify($json.posts) }}",
+              "role": "user"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "خلاصه روزانه با AI",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [-20, 640]
+    },
+    {
+      "parameters": {
+        "fromEmail": "bot@example.com",
+        "toEmail": "news-team@example.com",
+        "subject": "=اخبار روزانه — {{ $now.format('yyyy-MM-dd') }}",
+        "emailFormat": "html",
+        "html": "={{ $json.message.content }}",
+        "options": {}
+      },
+      "name": "ارسال ایمیل روزانه",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [200, 640]
+    }
+  ],
+  "connections": {
+    "هر ۲ ساعت": { "main": [[{ "node": "RSS عصر ایران", "type": "main", "index": 0 }]] },
+    "RSS عصر ایران": { "main": [[{ "node": "نرمال‌سازی و فیلتر", "type": "main", "index": 0 }]] },
+    "لینک از کاربر (تلگرام)": { "main": [[{ "node": "استخراج لینک", "type": "main", "index": 0 }]] },
+    "استخراج لینک": { "main": [[{ "node": "دریافت صفحه", "type": "main", "index": 0 }]] },
+    "دریافت صفحه": { "main": [[{ "node": "استخراج محتوای صفحه", "type": "main", "index": 0 }]] },
+    "استخراج محتوای صفحه": { "main": [[{ "node": "نرمال‌سازی و فیلتر", "type": "main", "index": 0 }]] },
+    "نرمال‌سازی و فیلتر": { "main": [[{ "node": "بررسی تکراری", "type": "main", "index": 0 }]] },
+    "بررسی تکراری": { "main": [[{ "node": "تکراری نیست؟", "type": "main", "index": 0 }]] },
+    "تکراری نیست؟": { "main": [[{ "node": "فقط یک خبر", "type": "main", "index": 0 }]] },
+    "فقط یک خبر": { "main": [[{ "node": "خلاصه فارسی با AI", "type": "main", "index": 0 }]] },
+    "خلاصه فارسی با AI": { "main": [[{ "node": "تصویر دارد؟", "type": "main", "index": 0 }]] },
+    "تصویر دارد؟": {
+      "main": [
+        [{ "node": "ارسال با تصویر", "type": "main", "index": 0 }],
+        [{ "node": "ارسال متنی", "type": "main", "index": 0 }]
+      ]
+    },
+    "ارسال با تصویر": { "main": [[{ "node": "ثبت در گوگل‌شیت", "type": "main", "index": 0 }]] },
+    "ارسال متنی": { "main": [[{ "node": "ثبت در گوگل‌شیت", "type": "main", "index": 0 }]] },
+    "هر روز ۹ صبح": { "main": [[{ "node": "خواندن اخبار امروز", "type": "main", "index": 0 }]] },
+    "خواندن اخبار امروز": { "main": [[{ "node": "اخبار امروز", "type": "main", "index": 0 }]] },
+    "اخبار امروز": { "main": [[{ "node": "خلاصه روزانه با AI", "type": "main", "index": 0 }]] },
+    "خلاصه روزانه با AI": { "main": [[{ "node": "ارسال ایمیل روزانه", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}

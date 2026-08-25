@@ -1,0 +1,236 @@
+{
+  "name": "Telegram Coding Agent - GitHub",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": ["message"],
+        "additionalFields": {}
+      },
+      "id": "trigger-telegram",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [-620, 0],
+      "webhookId": "telegram-coding-agent",
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "repositoryOwner": "={{ $env.GITHUB_REPO_OWNER || 'YOUR_GITHUB_USERNAME' }}",
+        "repositoryName": "={{ $env.GITHUB_REPO_NAME || 'YOUR_REPO_NAME' }}",
+        "filePath": "={{ $fromAI('file_path', 'Path of the file in the repository, e.g. math_utils.py or README.md', 'string') }}",
+        "additionalFields": {}
+      },
+      "id": "tool-github-get-file",
+      "name": "GitHub - Read File",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.2,
+      "position": [-160, 240],
+      "credentials": {
+        "githubApi": {
+          "id": "REPLACE_GITHUB_CREDENTIAL_ID",
+          "name": "GitHub account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "createOrUpdate",
+        "repositoryOwner": "={{ $env.GITHUB_REPO_OWNER || 'YOUR_GITHUB_USERNAME' }}",
+        "repositoryName": "={{ $env.GITHUB_REPO_NAME || 'YOUR_REPO_NAME' }}",
+        "filePath": "={{ $fromAI('file_path', 'Path of the file to create or update, e.g. math_utils.py', 'string') }}",
+        "fileContents": "={{ $fromAI('file_contents', 'The FULL new content of the file. For updates include the entire file content (existing content plus your changes), not just a diff.', 'string') }}",
+        "commitMessage": "={{ $fromAI('commit_message', 'A short descriptive git commit message', 'string') }}",
+        "additionalFields": {}
+      },
+      "id": "tool-github-write-file",
+      "name": "GitHub - Write File",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.2,
+      "position": [-160, 420],
+      "credentials": {
+        "githubApi": {
+          "id": "REPLACE_GITHUB_CREDENTIAL_ID",
+          "name": "GitHub account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "repositoryOwner": "={{ $env.GITHUB_REPO_OWNER || 'YOUR_GITHUB_USERNAME' }}",
+        "repositoryName": "={{ $env.GITHUB_REPO_NAME || 'YOUR_REPO_NAME' }}",
+        "returnAll": false,
+        "limit": 30,
+        "additionalFields": {}
+      },
+      "id": "tool-github-list-files",
+      "name": "GitHub - List Repo Files",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1.2,
+      "position": [-160, 60],
+      "credentials": {
+        "githubApi": {
+          "id": "REPLACE_GITHUB_CREDENTIAL_ID",
+          "name": "GitHub account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {
+          "systemMessage": "You are a professional coding agent. The user sends you coding tasks via Telegram and you work on a real GitHub repository.\n\nYour workflow for EVERY task:\n1. Analyze the task and decide which file(s) need to be created or changed.\n2. If you need to see existing content, use the 'GitHub - Read File' tool first (mandatory before updating an existing file such as README.md).\n3. Generate the complete, correct new file content (full file, not a diff). For new code use clean, well-documented code.\n4. Use the 'GitHub - Write File' tool to commit the change with a clear commit message.\n5. Report back in Persian (Farsi) with a clear summary: which file was changed, what exactly changed (show the key added code/content), the commit message, and the result. Keep the report concise and use monospace formatting for code.\n\nRules:\n- Always read a file before updating it, and preserve its existing content.\n- Only modify files inside the configured repository.\n- If the task is unclear, ask a short clarifying question in Persian instead of guessing.\n- Never expose tokens or credentials."
+        }
+      },
+      "id": "agent-main",
+      "name": "Coding Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [-380, 0]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o",
+          "mode": "list",
+          "cachedResultName": "gpt-4o"
+        },
+        "options": {}
+      },
+      "id": "model-openai",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [-560, -240],
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ 'telegram-' + $json.message.chat.id }}",
+        "contextWindowLength": 10
+      },
+      "id": "memory-window",
+      "name": "Chat Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [-380, -240]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "={{ $json.output }}",
+        "additionalFields": {
+          "parse_mode": "Markdown",
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-reply",
+      "name": "Send Report to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Coding Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Coding Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Coding Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GitHub - List Repo Files": {
+      "ai_tool": [
+        [
+          {
+            "node": "Coding Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GitHub - Read File": {
+      "ai_tool": [
+        [
+          {
+            "node": "Coding Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GitHub - Write File": {
+      "ai_tool": [
+        [
+          {
+            "node": "Coding Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Coding Agent": {
+      "main": [
+        [
+          {
+            "node": "Send Report to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
